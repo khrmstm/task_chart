@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <script type="module">
+    import Alpine from 'alpinejs'
+    import Dexie from 'dexie'
+    import Sortable from 'sortablejs'
+    import Gantt from 'frappe-gantt'
+    import './node_modules/frappe-gantt/dist/frappe-gantt.css'
+
+    window.Alpine = Alpine
+    window.Dexie = Dexie
+    window.Sortable = Sortable
+    window.Gantt = Gantt
+    Alpine.start()
+  </script>
+  <style>
+    body { font-family: sans-serif; display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px; height: 100vh; box-sizing: border-box; }
+    section { overflow-y: auto; }
+    .task { padding: 8px; border: 1px solid #ddd; margin-bottom: 8px; border-radius: 6px; cursor: move; }
+    #gantt { height: 100%; min-height: 600px; }
+    .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; }
+    .modal-content { background: white; padding: 20px; border-radius: 8px; width: 400px; }
+    .form-group { margin-bottom: 10px; }
+    .form-group label { display: block; margin-bottom: 5px; }
+    .form-group input { width: 100%; padding: 8px; box-sizing: border-box; }
+    button { padding: 8px 16px; margin: 4px; }
+  </style>
+</head>
+<body x-data="taskApp()" x-init="init()">
+  <section>
+    <h1>Task Manager</h1>
+    <button @click="openAddModal()">Add Task</button>
+    <div class="tasks-list">
+      <template x-for="task in tasks" :key="task.id">
+        <div class="task" :data-id="task.id" @click="editTask(task)">
+          <strong x-text="task.name"></strong><br>
+          <small x-text="task.start + ' → ' + task.end + ' (' + (task.progress || 0) + '%)'"></small>
+        </div>
+      </template>
+    </div>
+  </section>
+
+  <section>
+    <div>
+      <label>View Mode: 
+        <select x-model="viewMode" @change="renderGantt()">
+          <option value="Day">Day</option>
+          <option value="Week">Week</option>
+          <option value="Month">Month</option>
+        </select>
+      </label>
+    </div>
+    <div id="gantt"></div>
+  </section>
+
+  <div x-show="showModal" class="modal" @click.self="closeModal()">
+    <div class="modal-content">
+      <h2 x-text="editing ? 'Edit Task' : 'Add Task'"></h2>
+      <form @submit.prevent="submitTask()">
+        <div class="form-group">
+          <label>Name:</label>
+          <input x-model="form.name" required>
+        </div>
+        <div class="form-group">
+          <label>Start Date:</label>
+          <input x-model="form.start" type="date" required>
+        </div>
+        <div class="form-group">
+          <label>End Date:</label>
+          <input x-model="form.end" type="date" required>
+        </div>
+        <div class="form-group">
+          <label>Progress (%):</label>
+          <input x-model.number="form.progress" type="number" min="0" max="100">
+        </div>
+        <button type="submit" x-text="editing ? 'Update' : 'Add'"></button>
+        <button type="button" @click="closeModal()">Cancel</button>
+        <button type="button" @click="deleteCurrentTask()" x-show="editing" style="background: red; color: white;">Delete</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    function taskApp() {
+      return {
+        db: null,
+        tasks: [],
+        gantt: null,
+        form: { name: '', start: '', end: '', progress: 0 },
+        showModal: false,
+        editing: false,
+        editingTask: null,
+        viewMode: 'Week',
+
+        async init() {
+          this.db = new Dexie('task_manager_v2');
+          this.db.version(1).stores({
+            tasks: '++id,name,start,end,progress,status,updatedAt,order'
+          });
+          await this.loadTasks();
+          this.renderGantt();
+          this.makeSortable();
+        },
+
+        async loadTasks() {
+          this.tasks = await this.db.tasks.orderBy('order').toArray();
+        },
+
+        makeSortable() {
+          Sortable.create(document.querySelector('.tasks-list'), {
+            onEnd: async (evt) => {
+              const items = Array.from(evt.to.children);
+              for (let i = 0; i < items.length; i++) {
+                const id = Number(items[i].dataset.id);
+                await this.db.tasks.update(id, { order: i });
+                const index = this.tasks.findIndex(t => t.id === id);
+                if (index !== -1) {
+                  this.tasks[index].order = i;
+                }
+              }
+              this.tasks.sort((a,b) => a.order - b.order);
+            }
+          });
+        },
+
+        renderGantt() {
+          const ganttTasks = this.tasks.map(t => ({
+            id: String(t.id),
+            name: t.name,
+            start: t.start,
+            end: t.end,
+            progress: t.progress || 0
+          }));
+
+          document.getElementById('gantt').innerHTML = '';
+          this.gantt = new Gantt('#gantt', ganttTasks, {
+            view_mode: this.viewMode,
+            on_click: task => console.log(task),
+            on_date_change: async (task, start, end) => {
+              await this.db.tasks.update(Number(task.id), {
+                start: start.toISOString().slice(0, 10),
+                end: end.toISOString().slice(0, 10),
+                updatedAt: new Date().toISOString()
+              });
+              await this.loadTasks();
+              this.renderGantt();
+            }
+          });
+        },
+
+        openAddModal() {
+          this.editing = false;
+          this.editingTask = null;
+          this.form = { name: '', start: '', end: '', progress: 0 };
+          this.showModal = true;
+        },
+
+        editTask(task) {
+          this.editing = true;
+          this.editingTask = task;
+          this.form = { ...task };
+          this.showModal = true;
+        },
+
+        async submitTask() {
+          const isEditing = this.editing;
+          const editingId = this.editingTask ? this.editingTask.id : null;
+          const taskData = {
+            name: this.form.name,
+            start: this.form.start,
+            end: this.form.end,
+            progress: this.form.progress,
+            status: 'open',
+            updatedAt: new Date().toISOString()
+          };
+
+          try {
+            if (isEditing && editingId != null) {
+              const updatedTask = {
+                ...this.editingTask,
+                ...taskData,
+                id: editingId
+              };
+              await this.db.tasks.put(updatedTask);
+            } else {
+              taskData.order = this.tasks.length > 0 ? this.tasks[this.tasks.length - 1].order + 1 : 1;
+              await this.db.tasks.add(taskData);
+            }
+
+            await this.loadTasks();
+          } catch (error) {
+            console.error('submitTask failed', error);
+          } finally {
+            this.closeModal();
+            this.renderGantt();
+          }
+        },
+
+        closeModal() {
+          this.showModal = false;
+          this.editing = false;
+          this.editingTask = null;
+        },
+
+        deleteCurrentTask() {
+          if (confirm('Delete this task?')) {
+            this.deleteTask(this.editingTask.id);
+            this.closeModal();
+          }
+        },
+
+        async deleteTask(id) {
+          await this.db.tasks.delete(id);
+          this.tasks = this.tasks.filter(t => t.id !== id);
+          this.renderGantt();
+        }
+      }
+    }
+  </script>
+</body>
+</html>

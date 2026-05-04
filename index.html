@@ -111,16 +111,25 @@
         makeSortable() {
           Sortable.create(document.querySelector('.tasks-list'), {
             onEnd: async (evt) => {
+              console.log('Sortable onEnd fired:', evt);
               const items = Array.from(evt.to.children);
               for (let i = 0; i < items.length; i++) {
                 const id = Number(items[i].dataset.id);
-                await this.db.tasks.update(id, { order: i });
-                const index = this.tasks.findIndex(t => t.id === id);
-                if (index !== -1) {
-                  this.tasks[index].order = i;
+                if (!isNaN(id) && id > 0) {
+                  try {
+                    const taskIndex = this.tasks.findIndex(t => t.id === id);
+                    if (taskIndex !== -1) {
+                      const task = this.tasks[taskIndex];
+                      task.order = i;
+                      await this.db.tasks.put(task);
+                    }
+                  } catch (error) {
+                    console.error('Error updating task order:', id, error);
+                  }
                 }
               }
               this.tasks.sort((a,b) => a.order - b.order);
+              this.renderGantt();
             }
           });
         },
@@ -137,15 +146,27 @@
           document.getElementById('gantt').innerHTML = '';
           this.gantt = new Gantt('#gantt', ganttTasks, {
             view_mode: this.viewMode,
-            on_click: task => console.log(task),
+            on_click: task => console.log('Gantt click:', task),
             on_date_change: async (task, start, end) => {
-              await this.db.tasks.update(Number(task.id), {
-                start: start.toISOString().slice(0, 10),
-                end: end.toISOString().slice(0, 10),
-                updatedAt: new Date().toISOString()
-              });
-              await this.loadTasks();
-              this.renderGantt();
+              console.log('on_date_change fired:', { task, start, end });
+              try {
+                const startDate = start instanceof Date ? start.toISOString().slice(0, 10) : String(start).slice(0, 10);
+                const endDate = end instanceof Date ? end.toISOString().slice(0, 10) : String(end).slice(0, 10);
+                const taskId = Number(task.id);
+                const taskToUpdate = this.tasks.find(t => t.id === taskId);
+                if (taskToUpdate) {
+                  const updatedTask = {
+                    ...taskToUpdate,
+                    start: startDate,
+                    end: endDate,
+                    updatedAt: new Date().toISOString()
+                  };
+                  await this.db.tasks.put(updatedTask);
+                  Object.assign(taskToUpdate, updatedTask);
+                }
+              } catch (error) {
+                console.error('on_date_change error:', error, { task, start, end });
+              }
             }
           });
         },

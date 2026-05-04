@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <script type="module">
+    import './src/style.css'
     import Alpine from 'alpinejs'
     import Dexie from 'dexie'
     import Sortable from 'sortablejs'
@@ -13,76 +14,7 @@
     window.Dexie = Dexie
     window.Sortable = Sortable
     window.Gantt = Gantt
-    Alpine.start()
-  </script>
-  <style>
-    body { font-family: sans-serif; display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px; height: 100vh; box-sizing: border-box; }
-    section { overflow-y: auto; }
-    .task { padding: 8px; border: 1px solid #ddd; margin-bottom: 8px; border-radius: 6px; cursor: move; }
-    #gantt { height: 100%; min-height: 600px; }
-    .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; }
-    .modal-content { background: white; padding: 20px; border-radius: 8px; width: 400px; }
-    .form-group { margin-bottom: 10px; }
-    .form-group label { display: block; margin-bottom: 5px; }
-    .form-group input { width: 100%; padding: 8px; box-sizing: border-box; }
-    button { padding: 8px 16px; margin: 4px; }
-  </style>
-</head>
-<body x-data="taskApp()" x-init="init()">
-  <section>
-    <h1>Task Manager</h1>
-    <button @click="openAddModal()">Add Task</button>
-    <div class="tasks-list">
-      <template x-for="task in tasks" :key="task.id">
-        <div class="task" :data-id="task.id" @click="editTask(task)">
-          <strong x-text="task.name"></strong><br>
-          <small x-text="task.start + ' → ' + task.end + ' (' + (task.progress || 0) + '%)'"></small>
-        </div>
-      </template>
-    </div>
-  </section>
 
-  <section>
-    <div>
-      <label>View Mode: 
-        <select x-model="viewMode" @change="renderGantt()">
-          <option value="Day">Day</option>
-          <option value="Week">Week</option>
-          <option value="Month">Month</option>
-        </select>
-      </label>
-    </div>
-    <div id="gantt"></div>
-  </section>
-
-  <div x-show="showModal" class="modal" @click.self="closeModal()">
-    <div class="modal-content">
-      <h2 x-text="editing ? 'Edit Task' : 'Add Task'"></h2>
-      <form @submit.prevent="submitTask()">
-        <div class="form-group">
-          <label>Name:</label>
-          <input x-model="form.name" required>
-        </div>
-        <div class="form-group">
-          <label>Start Date:</label>
-          <input x-model="form.start" type="date" required>
-        </div>
-        <div class="form-group">
-          <label>End Date:</label>
-          <input x-model="form.end" type="date" required>
-        </div>
-        <div class="form-group">
-          <label>Progress (%):</label>
-          <input x-model.number="form.progress" type="number" min="0" max="100">
-        </div>
-        <button type="submit" x-text="editing ? 'Update' : 'Add'"></button>
-        <button type="button" @click="closeModal()">Cancel</button>
-        <button type="button" @click="deleteCurrentTask()" x-show="editing" style="background: red; color: white;">Delete</button>
-      </form>
-    </div>
-  </div>
-
-  <script>
     function taskApp() {
       return {
         db: null,
@@ -95,6 +27,7 @@
         viewMode: 'Week',
 
         async init() {
+          console.log('init called');
           this.db = new Dexie('task_manager_v2');
           this.db.version(1).stores({
             tasks: '++id,name,start,end,progress,status,updatedAt,order'
@@ -239,6 +172,67 @@
         }
       }
     }
+
+    window.taskApp = taskApp;
+    Alpine.start();
   </script>
+
+</head>
+<body class="bg-gray-100 font-sans grid grid-cols-1 md:grid-cols-[320px_1fr] gap-4 p-4 h-screen box-border" x-data="window.taskApp()">
+  <section class="overflow-y-auto">
+    <h1 class="text-2xl font-bold mb-4 text-gray-800">Task Manager</h1>
+    <button class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg mb-4 transition-colors" @click="openAddModal()">Add Task</button>
+    <div class="tasks-list space-y-2">
+      <template x-for="task in tasks" :key="task.id">
+        <div class="task bg-white p-3 border border-gray-200 rounded-lg shadow-sm cursor-move hover:shadow-md transition-shadow" :data-id="task.id" @click="editTask(task)">
+          <strong class="text-gray-900" x-text="task.name"></strong><br>
+          <small class="text-gray-600" x-text="task.start + ' → ' + task.end + ' (' + (task.progress || 0) + '%)'"></small>
+        </div>
+      </template>
+    </div>
+  </section>
+
+  <section class="overflow-y-auto">
+    <div class="mb-4">
+      <label class="block text-sm font-medium text-gray-700 mb-2">View Mode:</label>
+      <select class="border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" x-model="viewMode" @change="renderGantt()">
+        <option value="Day">Day</option>
+        <option value="Week">Week</option>
+        <option value="Month">Month</option>
+      </select>
+    </div>
+    <div id="gantt" class="h-full min-h-[600px]"></div>
+  </section>
+
+  <div x-show="showModal" class="modal fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" @click.self="closeModal()">
+    <div class="modal-content bg-white p-6 rounded-lg w-full max-w-md mx-4">
+      <h2 class="text-xl font-semibold mb-4 text-gray-800" x-text="editing ? 'Edit Task' : 'Add Task'"></h2>
+      <form @submit.prevent="submitTask()" class="space-y-4">
+        <div class="form-group">
+          <label class="block text-sm font-medium text-gray-700 mb-1">Name:</label>
+          <input class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" x-model="form.name" required>
+        </div>
+        <div class="form-group">
+          <label class="block text-sm font-medium text-gray-700 mb-1">Start Date:</label>
+          <input class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" x-model="form.start" type="date" required>
+        </div>
+        <div class="form-group">
+          <label class="block text-sm font-medium text-gray-700 mb-1">End Date:</label>
+          <input class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" x-model="form.end" type="date" required>
+        </div>
+        <div class="form-group">
+          <label class="block text-sm font-medium text-gray-700 mb-1">Progress (%):</label>
+          <input class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" x-model.number="form.progress" type="number" min="0" max="100">
+        </div>
+        <div class="flex justify-end space-x-2">
+          <button type="submit" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-md transition-colors" x-text="editing ? 'Update' : 'Add'"></button>
+          <button type="button" class="bg-gray-300 hover:bg-gray-400 text-gray-800 px-4 py-2 rounded-md transition-colors" @click="closeModal()">Cancel</button>
+          <button type="button" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-md transition-colors" x-show="editing" @click="deleteCurrentTask()">Delete</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
 </body>
 </html>
